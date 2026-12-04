@@ -1,0 +1,25 @@
+name: iron-web-local
+
+services:
+  iron-web:
+    platform: linux/amd64
+    build: .
+    network_mode: none
+    cpus: 2.0
+    environment:
+      IRON_DEVICE: cuda
+      RAYON_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "1"
+    volumes:
+      - memory:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  memory:

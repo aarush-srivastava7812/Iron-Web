@@ -99,9 +99,7 @@ All updates use the existing graph staging/publication and vector compensation m
 
 ## Inspect the implemented demo
 
-The [final demo evidence](../report/lifecycle_implementation_20261014_final/README.md) contains actual stored graph data and real BGE embeddings. It shows an accepted protected change, an unresolved agent proposal, partial confirmation, a missing answer, an accepted identity, a two-step query, and a handoff with only affected work requiring review.
-
-Run another isolated demo with a fresh output path:
+Run an isolated demo with a fresh output path:
 
 ```powershell
 & '.\.venv\Scripts\python.exe' scripts/demo_memory_lifecycle.py --report report/lifecycle_demo_fresh

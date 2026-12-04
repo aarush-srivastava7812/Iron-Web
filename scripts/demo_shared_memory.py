@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import shutil
 import statistics
 import sys
 from threading import Thread
@@ -416,10 +415,6 @@ def main():
                 dict(graph_name=engine.graph_name, nodes=nodes, links=links), indent=2
             ),
             encoding="utf-8",
-        )
-        shutil.copyfile(
-            ROOT / "report/lifecycle_implementation_20261014_final/index.html",
-            out / "index.html",
         )
         print(
             json.dumps(

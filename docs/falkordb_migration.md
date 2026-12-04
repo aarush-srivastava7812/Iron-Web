@@ -23,6 +23,6 @@ The original graph file, vectors, credentials and extraction caches remain local
 
 Regression tests exercise real FalkorDB with declared offline neural/extraction fixtures. They cover CRUD, restart/reopen persistence, temporal retrieval, exact deletion, maintenance, identifier constraints, shared clients, parameter round trips and rollback after a lost publication response. New staging/recovery graph tests do not use a simulated graph database.
 
-The earlier 5%/20% reports in `report/reevaluation_20261013` were measured with Kùzu at commit `6d10601`. Their raw numbers have not been changed or rerun as FalkorDB benchmarks. To reproduce that historical run, use its original Git revision and recorded runtime. For a FalkorDB evaluation, choose a new run ID; source/configuration-bound resume deliberately rejects older incompatible runs.
+For a FalkorDB evaluation, choose a new run ID. Resuming a run checks the source and configuration fingerprints.
 
 The [architecture decision](architecture/adr-001-falkordb.md) records the transaction trade-offs and practical limits.

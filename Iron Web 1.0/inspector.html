@@ -1,0 +1,112 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Iron Web Core Inspector</title>
+<style>
+:root {color-scheme: light; font-family: system-ui,sans-serif; color:#172b25; background:#f5f2e9}
+body {margin:0 auto; max-width:64rem; padding:2rem 1rem}
+h1 {font: normal clamp(2rem,6vw,3.7rem) Georgia,serif; margin:0}
+h2 {font-size:1.15rem} section {padding:1rem; margin:1rem 0; background:#fffef9; border:1px solid #c8d4cb; border-radius:.6rem}
+table {width:100%; border-collapse:collapse; text-align:left} th,td {padding:.45rem; border-bottom:1px solid #d7dfd7; overflow-wrap:anywhere}
+label,select,input {display:block; margin:.4rem 0} select,input {max-width:100%; font:inherit}
+[role=status] {min-height:1.3em}
+</style>
+</head>
+<body>
+<header><h1>Iron Web Core Inspector</h1><p>Read a local, redacted snapshot of claim history and context delivery.</p></header>
+<label for="file">Snapshot JSON</label><input id="file" type="file" accept=".json,application/json">
+<p id="status" role="status">Choose an Iron Web snapshot to inspect.</p>
+<main id="views" hidden>
+  <section>
+    <h2>Context lineage</h2>
+    <label for="packet">Run and agent</label><select id="packet"></select>
+    <p id="state"></p><p id="paths"></p>
+    <table><thead><tr><th scope="col">Source</th><th scope="col">In context</th><th scope="col">Search score</th><th scope="col">Graph seed</th></tr></thead><tbody id="lineage"></tbody></table>
+  </section>
+  <section>
+    <h2>Fact validity and history</h2>
+    <table><thead><tr><th scope="col">Source</th><th scope="col">Effective from</th><th scope="col">Effective until</th><th scope="col">Replaces</th></tr></thead><tbody id="claims"></tbody></table>
+  </section>
+  <section>
+    <h2>Delivery attention</h2>
+    <ul id="attention"></ul>
+  </section>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+let snapshot;
+function element(tag, value) {
+  const node = document.createElement(tag);
+  node.textContent = value ?? '—';
+  return node;
+}
+function fillRows(target, rows) {
+  byId(target).replaceChildren(...rows.map(fields => {
+    const row = document.createElement('tr');
+    row.append(...fields.map(value => element('td', value)));
+    return row;
+  }));
+}
+function date(value) {
+  return Number.isFinite(value) ? new Date(value * 1000).toLocaleString() : '—';
+}
+function showPacket() {
+  const packet = snapshot.packets[Number(byId('packet').value)];
+  if (!packet) {
+    byId('state').textContent = 'No context receipts in this capture.';
+    byId('paths').textContent = '';
+    fillRows('lineage', []);
+    return;
+  }
+  const stale = packet.delivered_at == null && packet.revision !== snapshot.revision;
+  const state = packet.delivered_at != null ? 'Acknowledged ' + date(packet.delivered_at) : stale ? 'Stale before delivery' : 'Prepared';
+  byId('state').textContent = state + ' · ' + packet.tokens + ' / ' + packet.budget + ' tokens · ' + packet.elapsed_ms + ' ms';
+  const selected = new Set(packet.selected);
+  const retrieved = new Map(packet.retrieved.map(hit => [hit.source_id, hit]));
+  const ids = new Set([...selected, ...retrieved.keys()]);
+  fillRows('lineage', Array.from(ids, id => {
+    const hit = retrieved.get(id);
+    return [id, selected.has(id) ? 'Yes' : 'No', hit?.score?.toFixed(4), hit?.via_seed_id];
+  }));
+  byId('paths').textContent = packet.paths.length
+    ? 'Included paths · ' + packet.paths.map(path => path.id + ' (edges ' + path.edge_ids.join(' → ') + ')').join(', ')
+    : 'No saved paths included.';
+}
+byId('packet').addEventListener('change', showPacket);
+byId('file').addEventListener('change', async event => {
+  const file = event.currentTarget.files[0];
+  if (!file) return;
+  byId('views').hidden = true;
+  try {
+    snapshot = JSON.parse(await file.text());
+    if (snapshot.schema !== 'iron_web_core_inspector_v1' ||
+        !Array.isArray(snapshot.packets) || !Array.isArray(snapshot.claims)) {
+      throw new Error('Choose a Core inspector snapshot.');
+    }
+    const notes = [snapshot.workspace, 'revision ' + snapshot.revision, date(snapshot.captured_at)];
+    if (snapshot.packets_truncated || snapshot.claims_truncated) notes.push('capture window limited');
+    byId('status').textContent = notes.join(' · ');
+    byId('packet').replaceChildren(...snapshot.packets.map((packet, i) => {
+      const option = element('option', packet.run + ' / ' + packet.agent + ' · packet ' + packet.id);
+      option.value = i;
+      return option;
+    }));
+    fillRows('claims', snapshot.claims.map(claim => [claim.source_id, date(claim.valid_from),
+      claim.valid_until == null ? 'Open' : date(claim.valid_until), claim.supersedes]));
+    const stale = snapshot.packets.filter(packet => packet.delivered_at == null && packet.revision !== snapshot.revision);
+    byId('attention').replaceChildren(...(stale.length
+      ? stale.map(packet => element('li', 'Packet ' + packet.id + ' needs fresh retrieval.'))
+      : [element('li', 'No stale undelivered packets in this capture.')]));
+    showPacket();
+    byId('views').hidden = false;
+  } catch (error) {
+    byId('status').textContent = error.message;
+  }
+});
+</script>
+</body>
+</html>

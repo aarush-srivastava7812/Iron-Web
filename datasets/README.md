@@ -10,8 +10,6 @@ The original input files are local, excluded from Git, and recorded in `provenan
 
 The project's `dmr` adapter reads the existing derived MSC corpus/query files under `data/benchmarks/dmr`. This is a project conversion, not an implementation of an official answer-scoring protocol. Raw input and conversion hashes remain recorded.
 
-LoCoMo evaluator reference code under `locomo/task_eval`, LongMemEval evaluator/helper reference code under `longmemeval/src/evaluation` and `src/utils`, and their licenses remain available. Unrelated checkout code and the unused Letta application were moved to recoverable local archives.
-
 ## Acquisition and conversion
 
 Acquisition downloads a declared file to a new destination, checks its content hash, and writes an adjacent provenance receipt. It does not update or reset existing repositories.

@@ -40,9 +40,6 @@ def main():
         "openai",
         "tenacity",
         "pytest",
-        "mem0ai",
-        "zep-cloud",
-        "mempalace",
     ):
         try:
             packages[name] = importlib.metadata.version(name)
@@ -51,7 +48,7 @@ def main():
     result = {
         "packages": packages,
         "credentials_present": {
-            name: bool(os.getenv(name)) for name in ("NVIDIA_API_KEY", "ZEP_API_KEY")
+            "NVIDIA_API_KEY": bool(os.getenv("NVIDIA_API_KEY"))
         },
     }
     embedder, reranker = None, None

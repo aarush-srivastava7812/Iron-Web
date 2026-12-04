@@ -1,0 +1,113 @@
+IRON WEB 1.0 — FINAL DESIGN VERDICT
+Wayfinder | 4 December 2026
+
+1. PURPOSE
+
+Iron Web is Wayfinder's evidence-backed memory for the AI layer, tools and
+skills. It finds relevant past evidence, resolves current preferences, and
+returns a bounded context packet with the sources behind it. The application
+data layer owns retention and deletion policy. Iron Web applies source
+revocations and deletion events to its own copies and derived indexes.
+
+2. CONTAINER AND STORAGE BOUNDARY
+
+CORE
+One GPU-enabled Ubuntu memory container owns the Core knowledge graph, its
+embedded SQLite database, and its search indexes. Rust owns ranking, policy
+and graph operations. This container is the whole central memory engine.
+
+WORKSPACE
+Each existing Wayfinder workspace container owns its own knowledge graph
+and embedded SQLite database, with its local search indexes beside it.
+Reuse the same Rust memory library in each workspace. The workspace can
+look up its own history locally. Its private graph stays inside its container.
+
+GATEWAY
+The Rust Memory Gateway authorizes scoped requests and merges eligible
+results from the workspace and Core when permitted. Each container owns its
+database file. Any production connection between them uses an explicit
+private, authenticated gateway interface. Turning memory off in a workspace
+disables its memory use and writes, including Core reads for that workspace.
+A workspace preference overrides a Core default for that workspace. Enforced
+Core rules follow their own policy. Promotion to Core requires explicit
+approval and records the source and revision. A high score can suggest it.
+
+The existing offline Compose setup is the starting point for the Core build.
+Cross-container access is an integration step. A workspace embedding request
+can share a central GPU runner only if the gateway authorizes that data flow.
+Keep one warm model session per active inference process and limit concurrent
+GPU jobs on the 6 GB RTX 4050. Revisit the execution placement after measuring
+VRAM, CPU utilization and latency. Keep inference local to the machine.
+Start Core with the planned two-logical-CPU-equivalent runtime quota, one
+indexing worker and bounded build jobs on the i5-13450HX.
+
+3. WHAT TO SAVE
+
+Preserve original source events with IDs, workspace, actor, timestamps and
+provenance. Index token-sized verbatim passages. Store explicit preferences
+and claims as separate versioned records with evidence, validity and
+confirmation fields. Save observed tool or skill outcomes with tool version,
+input conditions, result and source. Current permissions and capabilities
+come from the registry. Inferred preferences can become reviewable
+suggestions. A user can confirm, correct, retract or approve promotion.
+
+Use SQLite FTS5 for lexical search. Store versioned 384-dimensional BGE-small
+vectors for semantic search. Keep model and tokenizer identity with the index.
+Store entity mentions and typed claim links as SQL rows in the owning scope.
+Explicit corrections supersede the affected version while preserving
+effective time, recorded time and authorized history.
+
+4. HOW TO RETRIEVE
+
+Take up to 100 authorized vector candidates and add scoped keyword matches.
+Merge by rank, expand one graph hop from strong seeds and rerank by query
+relevance, link type and a read-time fuzzy score. Cap traversal and the
+influence of high-degree entities. Gate delivery on scope, validity, and
+source authority. Fuzzy scores affect ranking and cache selection.
+
+Start from the original Iron Web Sugeno scorer. Compute decay from the last
+confirmation or meaningful evidence change with per-kind half-lives. Use lower
+and upper thresholds for optional context and bounded caching. Revalidate
+cached claims when their support, validity, scope or ranking threshold changes.
+
+Keep selected two-hop paths as derived evidence for queries that require both
+links. Store edge IDs, source references and revision information. Recheck
+both edges on use and invalidate a path when a dependency changes. This
+implements bounded retrieval and evidence filtering inspired by CogGRAG and
+Microsoft GraphRAG. The specific two-hop cache is an Iron Web design choice.
+
+5. HOW WE KNOW IT WORKS
+
+Record which evidence was retrieved, which claim versions entered the packet,
+and what was delivered to the agent. Build the developer inspector from real
+redacted telemetry. First validate context lineage and the fact validity
+timeline. Add waterfall, attention queue, coverage and graph explorer when
+real fields support them.
+
+Build order:
+  1. Consolidate Core Compose into one GPU-enabled service. Add source
+     provenance, scoped FTS5 and exact cosine fusion. Prove filename and
+     paraphrase recall, reopen, workspace isolation and real GPU inference.
+  2. Add explicit corrections, scoped graph traversal and fuzzy ranking.
+     Compare hybrid alone, one-hop reranking and selective two-hop evidence.
+  3. Integrate the workspace copy of the Rust library. Test scoped gateway
+     reads, promotion, disabled memory, and source revocation across stores.
+  4. Export a real redacted run and validate the inspector. Benchmark held-out
+     Wayfinder queries before making wider model or graph changes.
+
+The Docker starter has already passed CPU and GPU inference and persistence
+checks. The single-service consolidation, graph lifecycle, workspace runtime
+integration and telemetry above are implementation milestones.
+
+Open integration decisions
+  Which private local gateway transport will Wayfinder use?
+  Can authorized workspace text use Core's GPU runner, or must its inference
+  stay inside the workspace container?
+  Who publishes and retries source deletion and revocation events?
+
+These decisions matter before live workspace integration. The first standalone
+Core slice can be built and verified with synthetic fixtures.
+
+Earlier plans
+  iron_web_unified_memory_project_plan.txt
+  docker_implementation_plan.txt

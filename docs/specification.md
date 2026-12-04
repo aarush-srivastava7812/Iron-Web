@@ -44,7 +44,7 @@ Graph retrieval links query text to existing entity names/identifiers and perfor
 
 Hybrid retrieval gathers vector and graph candidates, applies time/scope checks, resolves explicit graph conflicts, optionally reranks, and calculates the final weighted score. Graph candidates participate before final ranking. CPU and GPU reranking process the same bounded pool. Reranking is disabled by default and initialized only when selected. The model tokenizer controls its sequence limit.
 
-The weighted signals are semantic or reranker score, graph participation, recency, importance, entity overlap, historical relevance and contradiction penalty. Recency uses a ninety-day half-life. The score is a weighted ranking value, not a confidence probability. Relationship-strength and contrastive terms that had no active source were removed. Reciprocal-rank fusion is used only by the explicit research fusion baseline.
+The weighted signals are semantic or reranker score, graph participation, recency, importance, entity overlap, historical relevance and contradiction penalty. Recency uses a ninety-day half-life. The score is a weighted ranking value, not a confidence probability. Relationship-strength and contrastive terms that had no active source were removed.
 
 `auto` searches all validity periods. `now` includes facts valid at the reference timestamp, with inclusive endpoints. `historical` includes facts whose expiration is earlier than the reference time. The mode is evaluated per request. Supersession edges are directed from the older observation to the newer observation and take effect at their recorded time. Incoming edges do not label the newer record as superseded. Distinct facts are retained when they share an entity.
 
@@ -62,21 +62,17 @@ Consolidation selects explicitly episodic records in a time window. It requires 
 
 Configuration is validated against effective settings with unknown fields rejected. The default file is resolved from the project, and configured relative file paths are anchored to the configuration location. `falkordb` declares host, port, graph name, TLS and timeouts; graph credentials are environment-only. Connection environment overrides are recorded in effective settings, and an explicit constructor graph name takes precedence. The former `kuzu` setting and `kuzu_path` argument are removed. GPU preference follows explicit argument, then `USE_GPU`, then configuration. The default application profile selects CPU execution.
 
-Public package imports do not import the model or database clients. Models initialize when an operation requires them. CUDA DLL preparation is explicit to GPU initialization. Device reporting uses available and live providers and NVIDIA memory telemetry when available. Reported profile targets do not enforce a VRAM allocation ceiling. Uninitialized components are reported as uninitialized; SDK provider information that cannot be inspected is reported as unknown.
+Public package imports do not import the model or database clients. Models initialize when an operation requires them. CUDA DLL preparation is explicit to GPU initialization. Device reporting uses available and live providers and NVIDIA memory telemetry when available. Reported profile targets do not enforce a VRAM allocation ceiling. Uninitialized components are reported as uninitialized.
 
-Dependency profiles separate storage, CPU models, GPU models, hosted extraction, development tools and optional SDK research. CPU and GPU ONNX distributions are intended for separate environments. The existing installed environment is preserved. Real model files, external services and hardware can introduce failures beyond the offline control-flow tests.
+Dependency profiles separate storage, CPU models, GPU models, hosted extraction, development tools. CPU and GPU ONNX distributions are intended for separate environments. Real model files, external services and hardware can introduce failures beyond the offline control-flow tests.
 
-## Evaluation and research
+## Evaluation
 
 The shared runner performs ingestion, scoped retrieval, first-context-line answer generation and scoring. Retrieval metrics use exact document IDs. Duplicate IDs consume positions and cannot earn repeated credit. Empty evidence is unscored in evaluation, and direct metric helpers return zero. Dates are parsed in UTC, including actual source release formats. LoCoMo category labels and evidence-session mapping follow the local upstream reference.
 
 Non-smoke runs require complete selected context/evidence and an isolated corpus. Mock extraction is rejected outside labelled smoke tests. Results bind to source, input and configuration fingerprints. Resume checks compatibility, includes saved records in the summary, retries failed examples, and rejects malformed checkpoints. Failures, missing evidence, dates and scoring denominators remain visible.
 
 Slices are versioned, hash-checked and cannot overwrite existing versions. Selecting a fraction of questions retains their complete conversation histories; unscoped derived data retains its corpus. Historical slices are preserved.
-
-Project-owned research mechanisms are named `entity_neighborhood`, `dense_lexical_fusion` and `temporal_room`. They are not third-party SDK implementations. Optional genuine Mem0, Zep and MemPalace adapters are separate and use the shared local runner with complete-context cohorts. External SDK errors propagate, identifiers are mapped explicitly, and unknown scores/provider state are not invented. These local metrics do not constitute official benchmark scoring or a verified product comparison.
-
-Original datasets, provenance, official evaluator references, research papers, credentials, active stores and genuine extraction caches are preserved. Historical output and unused checkouts are organized in recoverable archives with integrity records.
 
 The optional legacy importer reads Kùzu without modifying its file and verifies an exact FalkorDB graph import. Existing benchmark reports from commit `6d10601` are Kùzu measurements; they are historical records, not FalkorDB evaluation results.
 

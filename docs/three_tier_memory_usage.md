@@ -1,6 +1,6 @@
 # Using the Three-Tier Memory Core
 
-Implemented on 2026-10-15. The core supports authenticated profiles, exact trip/profile/session fields, evidence-backed Markdown cards, equal tier-1 limits, a bounded RAM cache, current-state proofs, and optional actual CUDA card matching. The travel site was connected on 2026-10-16; see the [application integration guide](application_memory_integration.md).
+The core supports authenticated profiles, exact trip/profile/session fields, evidence-backed Markdown cards, equal tier-1 limits, a bounded RAM cache, current-state proofs, and optional actual CUDA card matching.
 
 The durable stores retain source knowledge. Card templates and agent profiles are application-owned configuration; generated cards are disposable views. Cards are returned as readable Markdown in JSON rather than accumulated as independent memory events or durable duplicate persona files. Restart rebuilds the views from retained claims and configured templates.
 
@@ -79,11 +79,7 @@ CUDA holds normalized card retrieval vectors and performs matrix matching. Selec
 
 Initial limits are 32 MiB accounted RAM payload / 256 entries, at most 4096 active card vectors, and 64 MiB for owned tensors plus the configured provider arena. CUDA context/library workspace and total process RSS are outside those accounting scopes. Admission reserves at least 512 MiB free-device headroom. Allocation/execution failure selects the equivalent CPU path and reports its reason. Deletion invalidates host/device views and in-flight proofs; released handles cannot resolve reused storage. Clearing owned slices is not a forensic device-erasure guarantee.
 
-## Verification and evidence
-
-Focused checks were introduced and run before their corresponding implementation pieces, then rerun after each change. The [implementation log](../.scratch/three-tier-memory/implementation.md) records the stages and issues caught. [Real-model demonstration results](../report/three_tier_20261015_verified/results.json) use real BGE embeddings, a cached Mistral tokenizer, isolated FalkorDB/Qdrant stores and real CUDA allocations. [Readable results](../report/three_tier_20261015_verified/README.md) explain the timing scope.
-
-The subsequent [travel-audit fixes and final-source replay](../report/travel_agent_fixes_20261015_final/README.md) cover mandatory rule discovery, brief-only dependency invalidation, mood inheritance, multi-clause intake and trip-local readiness/cache behavior. Final checks: 236 ordinary tests, 2 actual CUDA tests and 24/24 scenario checks passed. The original findings-only audit remains available for comparison.
+## Verification
 
 ```powershell
 & '.\.venv\Scripts\python.exe' -m pytest tests/test_context_contracts.py tests/test_context_journal.py tests/test_context_cache.py tests/test_context_assembly.py tests/test_context_configuration.py tests/test_context_service.py tests/test_card_residency.py
@@ -91,5 +87,3 @@ The subsequent [travel-audit fixes and final-source replay](../report/travel_age
 ```
 
 The GPU command requires actual CUDA libraries and the optional dependencies. Ordinary tests use declared offline embedding fixtures plus actual temporary stores; GPU tests exercise real device memory, and the independent script additionally exercises real neural embeddings. The script `scripts/check_three_tier_memory.py --help` lists reproducible local-model demonstration options and refuses to overwrite an existing report.
-
-This is a tested first core implementation. Actual travel-site generation, provider/template binding, representative many-user load, hosted interpretation and external actions remain integration/acceptance work; no research novelty or general answer-quality result is claimed.

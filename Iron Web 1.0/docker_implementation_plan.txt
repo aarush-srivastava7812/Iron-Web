@@ -1,0 +1,201 @@
+IRON WEB 1.0 — DOCKER IMPLEMENTATION PLAN
+Wayfinder | 4 December 2026
+
+The deployment boundary in iron_web_final_design.txt governs Core and workspace placement. This plan covers the standalone Core container.
+
+Goal
+Build the unified memory design in the existing local Docker project. Keep
+the whole memory engine in one GPU-enabled Ubuntu container, with one Rust
+application process and one embedded SQLite database. Start from the verified
+RTX 4050 runtime. The existing two-profile Compose file is starter history.
+
+1. COMPONENTS
+
+Docker Desktop with its Linux WSL2 engine and Docker Compose
+  Replace the starter's two service definitions with one service named
+  iron-web, on linux/amd64. Use the verified Ubuntu 24.04 NVIDIA CUDA
+  12.8.1/cuDNN runtime. Reserve one NVIDIA GPU for the single container.
+
+Rust, Cargo, FastEmbed and ONNX Runtime
+  Reuse the locked Rust dependencies, FastEmbed 5.2.0 and ONNX Runtime 1.22.0.
+  Keep BGE-small and 384 dimensions for initial work. Bundle the pinned model
+  and tokenizer in the single image. The Python build stage only extracts native
+  libraries from the ONNX Runtime wheel. Application logic runs in Rust.
+
+rusqlite and bundled SQLite
+  Use SQLite for source text, claim history, graph links, event receipts and
+  metadata. Use FTS5 for lexical search and Rust for exact cosine scoring.
+  Store vectors as f32 blobs with an embedding profile and length validation.
+  Use indexed SQL joins for one-hop traversal. Add a startup FTS5 capability
+  check before enabling hybrid search.
+
+Rust diagnostics and a local inspector
+  Add structured JSON export with serde/serde_json when telemetry is ready.
+  Start with replay of one redacted export in a local HTML inspector.
+  Add live inspection only after the export and access contract are verified.
+
+2. CONTAINER AND STORAGE DESIGN
+
+Use one Compose service (iron-web), one runtime image, one container at a
+time, and one named memory volume mounted at /data. Keep network_mode: none
+and publish zero ports. Image build stages fetch dependencies and package
+the binary, model, tokenizer and native libraries. Those stages produce a
+single runtime image. SQLite, FTS5, vector search and graph traversal all
+run inside the Rust application.
+
+GPU-first execution and CPU budget
+  - Set IRON_DEVICE=cuda for the one service. Require CUDA provider
+    registration and surface initialization errors. Some ONNX operations can
+    still execute on CPU. Keep the model session warm within a run and batch
+    passage embeddings for imports. Start with a small configurable batch
+    (for example 8), then measure latency and peak VRAM on the 6 GB RTX 4050.
+    Retry a failed oversized batch at a smaller size. Any CPU diagnostic is
+    an explicit device override in the same service and image.
+  - Start with a Compose cpus: 2.0 runtime quota. This caps aggregate CPU
+    time to roughly two logical CPUs' worth and is a starting point for
+    tuning, without promising a laptop temperature. Set ONNX Runtime
+    intra-op and inter-op thread counts to 1 initially and keep indexing
+    concurrency at 1. Use bounded queues, build with two Cargo jobs, and
+    measure image builds separately from runtime. Container CPU quotas
+    apply to the application container. Build job limits control Cargo
+    during image builds.
+  - Keep SQLite, FTS5, tokenization, claim validation and small graph joins
+    on CPU. Filter vector scans by workspace and use a bounded top-k.
+    Measure this CPU baseline, then prototype GPU batched vector scoring
+    if scans become a bottleneck. Compare warm latency, CPU usage, VRAM
+    and ranking parity while accounting for data transfer. Retain the
+    simpler CPU path for small candidate sets when it performs better.
+  - Log requested device, observed execution provider, batch size, and
+    stage timings. Verify GPU inference with ONNX Runtime profiling or
+    GPU activity during a sustained local test. GPU visibility alone
+    verifies passthrough.
+
+Use a separate Compose project name for verification and evaluation so tests
+use isolated volumes. Run these sequentially, with a single engine container
+per run. Keep database files under /data. Use a local output mount for approved
+exports and reports. Exclude user data, exports, credentials and target/ from
+image build contexts. Use synthetic fixtures for integration tests.
+
+Add versioned SQL migrations, enable foreign keys per connection, and use a
+bounded busy timeout. Consider WAL when adding simultaneous reads and test local
+volume behavior and recovery first. Back up before migrating existing data.
+Use SQLite's backup mechanism or a documented cold backup. Test restoring to a
+fresh volume. Keep the current CLI entry points as a compatibility path during
+migration and verify that old records remain searchable after reopening.
+
+3. IMPLEMENTATION AND ACCEPTANCE CHECKS
+
+Phase 0 — Establish a reproducible baseline
+  Consolidate Compose into the single iron-web service and verify the resolved
+  config lists only that service. Exercise real embeddings with CUDA and the
+  isolated verification volume. Write a memory and reopen it on a second run
+  of the same service.
+  Save a small synthetic Wayfinder query set with paraphrases, filenames,
+  conflicting preferences and workspace boundaries. Capture current results
+  and separate per-command cold time from warm inference benchmarks.
+  Pass when the CUDA path produces 384-dimensional embeddings and verifies
+  persistence and workspace isolation under the CPU quota.
+
+Phase 1 — Source evidence and hybrid retrieval
+  Organize the code as a Rust library plus the existing CLI. Put migrations in
+  numbered SQL files, with separate modules for storage, embeddings and retrieval
+  where it makes the code clearer. Store source events, chunks, index entries
+  and embedding profiles. Migrate each legacy row by preserving ID, workspace,
+  kind and text. Retain its vector only when its exact embedding profile is
+  established, or rebuild the vector from the text.
+
+  Add scoped FTS5/BM25 alongside cosine search. Index the original text and
+  give exact artifact identifiers a tested lookup path. Filter both channels
+  by authorized scope before their candidate limits. Merge by reciprocal rank
+  fusion with stable ties. Keep the original source ID and channel ranks in
+  results. Synchronize canonical and lexical rows in one transaction. If
+  vectors are queued, use durable jobs that verify the source revision before
+  publishing. Canonical visibility gates every returned match.
+
+  Pass when a filename and a paraphrase recover the expected evidence, records
+  survive reopen, another workspace sees zero hits, and a failed or retried
+  write cannot duplicate a record or expose stale content. Show what fusion
+  adds under the same embedding profile.
+
+Phase 2 — Claim history and bounded graph retrieval
+  Add source-linked typed claims, claim versions, entities and mentions in
+  SQLite. Begin with explicit preference writes and corrections. Create a
+  supersession link and close the prior eligible interval in one transaction.
+  Preserve effective time and recorded time. Add current, as-of and history
+  queries. Treat mentions as paths to evidence, and validate directed factual
+  edges against their evidence. Scope every graph hop and cap candidates.
+  Filter superseded and retracted claims before delivering current context.
+
+  Pass when an older preference remains discoverable as history even if it
+  scores higher, a dated correction resolves correctly after restart, and a
+  cross-workspace link cannot be created or traversed. Include tests for
+  concurrent updates, ambiguity and deletion of all derived references.
+
+Phase 3 — Wayfinder context and real diagnostics
+  Enforce scope and user controls through the Rust Memory Gateway. Build a
+  token-budgeted packet of eligible claim versions and source references. Save
+  the delivered packet ID, run ID, agent ID, memory revision and parent span
+  relationships. Revalidate relevant evidence if it changes before delivery.
+  Export a consistent, versioned and redacted JSON snapshot locally.
+
+  Use one real run to verify context lineage and the fact validity timeline.
+  Add an attention queue and waterfall when recorded events support them.
+  Keep the graph explorer focused on a selected record. Add a coverage matrix
+  only when actual context deliveries can populate it. Verify view contents
+  against canonical records. Label missing fields and incomplete capture.
+
+  Pass when a redacted replay shows the exact claim versions delivered to one
+  agent, an actual correction with effective dates, and recorded span timings.
+  Verify that forgotten or unauthorized content stays out of later exports.
+
+Phase 4 — Evaluate, then integrate
+  Keep DMR, LongMemEval and LoCoMo adapters outside the engine. Mount datasets
+  read-only in an isolated evaluation run and write reports to a separate
+  location. Compare vector, lexical, fusion and bounded graph variants on
+  matched examples and budgets. Record retrieval recall, correct current and
+  historical answers, latency, memory footprint and context size. Compare
+  384-dimensional BGE-small with 768-dimensional BGE-base only after fixing
+  the retrieval baseline. Select model alternatives one run at a time and
+  isolate each embedding index by its configuration.
+
+  Reuse the library in Wayfinder's Rust process where possible. The Docker CLI
+  remains the development and reproducibility path. If Wayfinder runs on a
+  different host OS, define database ownership and an explicit backed-up
+  migration. Avoid simultaneous access through two application owners.
+
+4. SMOKE TEST AFTER THE COMPOSE CONSOLIDATION
+
+Run from the Iron Web 1.0 folder. These commands describe the planned service
+name and will apply once the Compose change is implemented.
+
+  docker compose -p ironweb-plan-check config --services
+  docker compose -p ironweb-plan-check build iron-web
+  docker compose -p ironweb-plan-check run --rm --entrypoint nvidia-smi iron-web
+  docker compose -p ironweb-plan-check run --rm iron-web check
+  docker compose -p ironweb-plan-check run --rm iron-web remember design preference "I prefer concise status updates."
+  docker compose -p ironweb-plan-check run --rm iron-web search design "How should progress be reported?"
+  docker compose -p ironweb-plan-check run --rm iron-web search isolated "How should progress be reported?"
+
+Expect one service from config, a 384-dimensional embedding from check,
+the saved preference after reopening and zero results in the isolated
+workspace. Each run exits before the next starts. The named volume persists.
+
+5. FIRST DELIVERY
+
+Build Phase 1 before touching the graph UI. Deliver a versioned SQLite
+migration, scoped FTS5 and cosine fusion, and one repeatable Docker test that
+proves source attribution, exact and semantic recall, isolation and reopen.
+Ship this slice in the single GPU-enabled service. Verify the CPU budget and
+GPU execution alongside search correctness.
+
+References
+  iron_web_unified_memory_project_plan.txt
+  README.md, Cargo.toml, Dockerfile and compose.yaml in this folder
+  https://docs.docker.com/desktop/features/gpu/
+  https://docs.docker.com/compose/how-tos/gpu-support/
+  https://docs.docker.com/engine/storage/volumes/
+  https://sqlite.org/fts5.html
+  https://sqlite.org/wal.html
+
+  https://docs.docker.com/reference/compose-file/services/#cpus
+  https://onnxruntime.ai/docs/performance/tune-performance/threading.html

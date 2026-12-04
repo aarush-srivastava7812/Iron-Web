@@ -1,0 +1,293 @@
+IRON WEB 1.0 — UNIFIED LONG-TERM MEMORY PROJECT PLAN
+Wayfinder | 4 December 2026 | Design proposal
+
+1. GOAL AND CURRENT BASELINE
+
+Build a local memory engine that can find original evidence, recall the current
+version of a preference, explain what an agent received, and show how a fact
+changed. Start from the working Rust container and prove one change at a time.
+
+Verified starter: one Rust process with SQLite in an Ubuntu container, local
+BGE-small embeddings via FastEmbed and ONNX Runtime, CPU or RTX 4050 inference,
+and workspace-filtered exact cosine search. CPU and GPU containers have shared
+and reopened the same SQLite volume in tests. The starter stores caller-labeled
+text and vectors. The lifecycle, graph, retrieval fusion, context assembly and
+dashboard described below are proposed extensions.
+
+Keep one embedded SQLite database. Rust owns policy, transactions, graph logic,
+ranking and the application-facing Memory Gateway. Use CPU for policy,
+tokenization, I/O, lexical search and graph joins. Use the GPU for embedding
+inference when selected and measure warm inference and cold startup separately.
+The application must work offline once built. CPU runs on open-source components.
+RTX acceleration uses NVIDIA's driver, CUDA and cuDNN under vendor terms.
+
+2. WHAT WE TAKE FROM THE COMPARISONS
+
+MemPalace — Retain original passages and their source locations. Index useful
+chunks with lexical and semantic search. Its optional native exact-vector
+engine validates the shape of an embedded Rust scanner. Its reported LongMemEval
+96.6% Recall@5 counts matching evidence sessions in the top five under its
+benchmark setup. Wayfinder's claim correctness needs a separate measurement.
+
+Mem0 — Use entity mentions as links between memories. A shared person, project,
+or named artifact is a route to more evidence. Treat co-occurrence as a
+retrieval signal. Store a typed factual relationship only when an authorized
+source or a validated claim supports that specific relationship.
+
+Zep / Graphiti — Separate original episodes from typed claims. Preserve source
+links and two clocks, when a claim applies and when the system learned or
+revised it. Use a versioned lifecycle for updates and include history when the
+query calls for it. The public Graphiti implementation is the technical reference.
+
+Cognee — Keep document chunks searchable even if extraction is pending or fails.
+Track which chunk supports a relationship. Start with a bounded neighborhood
+around search hits and expand on demand. Cognee's Rust implementation is a
+useful reference for in-process graph logic.
+
+Original Iron Web plan — Preserve stable identities, causal links, provenance,
+controlled experiments, bounded context, and observability. Keep its contrastive
+retrieval idea as a testable experiment for finding previous or conflicting
+evidence through explicit links. Each addition must earn its complexity.
+
+3. ARCHITECTURE AND DATA CONTRACT
+
+Wayfinder → Rust Memory Gateway → canonical SQLite records + derived indexes
+                                    ↓
+                      authorized lexical + vector retrieval
+                                    ↓
+                       bounded graph and lifecycle lookup
+                                    ↓
+                     evidence packet → Wayfinder agent
+                                    ↓
+                    recorded context delivery and tracing
+
+One database is the transaction boundary. Model inference occurs outside the
+write transaction. A short transaction applies canonical changes, advances a
+revision and records any pending index jobs. Index jobs use stable keys, retry
+idempotently, and join search results back to eligible canonical rows. Search can
+use authorized lexical content while a vector is pending. Stale jobs must check
+the source revision before writing. Deletion or revoked access takes effect
+through the canonical visibility gate immediately. Retain and clean up derived
+data through the same scoped lifecycle.
+
+Proposed logical records. Names are illustrative.
+
+  sources        Stable ID, authorized scope, actor ID and type, original text,
+                 source event ID, recorded time, and source locator.
+  chunks         Stable ID, source ID, message or byte range, index text.
+                 Preserve turn boundaries where practical and use token-aware
+                 segmentation for inputs beyond the model limit.
+  claims         Stable version ID, subject, predicate, value, kind, authorized
+                 scope, effective interval, recorded time, confirmation state,
+                 and source references. Support fact, preference, instruction,
+                 rule, episode and procedure. A kind label grants no authority.
+  entities       Scope, canonical ID, type, display name and verified aliases.
+  mentions       Scoped entity-to-chunk or entity-to-claim link with evidence.
+  claim_links    Scoped source and target version IDs, relationship type,
+                 supporting source, recorded time and effective time.
+  search_entries Target type and ID, search text, vector and embedding profile.
+  receipts       Event and revision, accepted/pending/rejected state and reason.
+  context_reads  Packet ID, run and agent IDs, consumed claim/source references,
+                 scope, memory revision, token count and delivery status.
+  trace_spans    Run, span and parent IDs, stage, start, end, status and observed
+                 handoff IDs for cross-agent activity.
+
+Keep raw source text recoverable through a source reference. Use explicit
+columns for workspace, kind, provenance, timestamps and confirmation. Start
+with a small typed vocabulary and extend it when a tested query needs a new
+relation. Start with mentions, supports, supersedes and retracts. Introduce
+contradicts when there is a way to establish overlapping, incompatible claims.
+
+4. EMBEDDINGS, RETRIEVAL AND CONTEXT
+
+Embed verbatim passages for broad recall. Where a source supports an explicit
+claim, also index readable claim text such as “The user prefers concise progress
+updates.” Store timestamps, access scope, status and IDs as filterable metadata.
+A single source can support multiple claims. Merge candidates by stable identity
+and avoid returning the same passage twice in the agent's context.
+
+Keep the tested 384-dimensional BGE-small encoder as the baseline. Record the
+model and revision, tokenizer, pooling, normalization, dimension, query/document
+format and truncation settings as one immutable profile. For a new model, build
+a distinct index from the retained text, evaluate it, and switch profiles only
+after verification. Equal dimensions alone do not establish compatibility.
+
+Retrieval sequence:
+  1. Derive scope from the authorized Wayfinder caller. Select current,
+     as-of, or history mode and apply time filters appropriate to the mode.
+  2. Collect separate candidates from exact cosine and SQLite FTS5/BM25.
+     Test exact matching for filenames, IDs and punctuation-heavy terms.
+  3. Fuse result lists using reciprocal rank fusion with deterministic ties.
+     Keep channel and original rank in the trace.
+  4. Expand one hop from selected seeds. Apply scope before traversal and at
+     every link. Cap seeds, candidates per seed and total additions. Record
+     the path. An entity hop suggests evidence and conveys no claim authority.
+  5. Resolve the selected field through the canonical lifecycle. Recheck
+     eligibility at context assembly and delivery, including vector-only
+     hits. Keep unresolved conflicts visible as such.
+  6. Assemble a token-budgeted packet of authorized passages, claim versions,
+     and source references. Label historical evidence when included. Record
+     the fields actually delivered and use a revision or dependency check if
+     a relevant memory changes between read and use.
+
+An agent receiving a packet is observable. Its private reasoning about that
+packet is outside the telemetry contract. Optional answer generation remains
+with Wayfinder. Benchmark evidence retrieval and answer quality independently.
+
+5. CORRECTIONS, TRUST AND SCOPE
+
+Record source capture time and claim effective time separately. Use explicit
+interval semantics, applying a half-open interval [from, until) when bounds are
+known. Preserve unknown dates as unknown and show that in history. Record the
+change event and when the system learned it. Maintain an append-only lifecycle
+record or equivalent transaction-time history so a historical replay can
+distinguish what was true then from what the system knew then.
+
+A confirmed correction within the same field and scope closes the earlier
+single-value interval and links its replacement. Independent values may coexist
+for multi-value fields. A difference in wording, time, subject or scope does
+not by itself establish a contradiction. A user statement, external text and
+an agent inference carry different authority. Start with explicit structured
+writes and confirmations. Extraction can propose candidates later. Preserve
+uncertainty and evidence and use the review flow for ambiguous changes.
+
+Retraction ends applicability while retaining authorized history. Forgetting
+removes the requested retained evidence under policy and propagates to lexical
+and vector entries, links, caches, queued jobs and debug exports under engine
+control. Define retention for backups and any previously exported snapshots.
+Rank, recency, authority, confirmation and protection are separate concerns.
+A similarity score or high importance cannot authorize a write, suppress a
+known conflict, or stand in for user approval. Defer automatic decay.
+
+The Wayfinder Gateway supplies actor and scope. The development CLI's
+workspace argument is a test input. Apply the same checks to recall,
+maintenance, diagnostic exports and host integration. Honor workspace memory
+switches, forbid automatic workspace-to-workspace sharing, and require
+explicit approval for promotion to Core. Capture only authorized content.
+Keep access checks at every boundary and share minimal diagnostic data.
+
+6. OBSERVABILITY AND DEBUGGER DESIGN
+
+The normal Wayfinder experience manages memory through chat and the approved
+Data controls. The following views belong in a scoped developer inspector.
+
+  What did an agent read?
+    Default inspection view. Select one run and one agent. Follow the delivered
+    context packet → fields/passages → claim versions → source evidence.
+    Distinguish retrieved candidates, selected context and actual delivery.
+  What changed and is it current?
+    Show a fact validity timeline and linked replacements. Separate the new
+    value's effective date from the time of recording. Mark inferred, unknown,
+    disputed and retracted states. Show open ends, known gaps and state as of
+    the selected snapshot, with access-controlled evidence in a side panel.
+  What needs attention?
+    List observed rejected writes, unresolved conflicts and stale packets with
+    a reason and links to the relevant version, trace or diff.
+  Where did time go?
+    Show a span waterfall with a tree toggle. Use recorded start/end times,
+    parent IDs and statuses. Group by agent, show parallel spans, and leave
+    missing timing unavailable. Collapse repeated handoffs or expand the
+    observed run only when causal link data exists.
+  Which agents shared evidence?
+    Add a coverage matrix after there are actual delivery events to count.
+    Use agent by claim-version cells over a declared time range. Distinguish
+    zero recorded reads from missing or truncated telemetry.
+  What does Iron Web know?
+    Give a scoped list with current/history filters and provenance. Offer a
+    small graph neighborhood opened from a selected record. Use progressive
+    expansion and a matrix for dense coverage questions. Treat task and graph
+    density as design inputs, with no universal node or edge cutoff.
+
+Legacy evidence. The old Python repository's Git history contains an
+iron_web_dashboard_v1 exporter with observations, graph data, claims, receipts,
+and captured context. It exposes valid_from and valid_until and contains
+bounded observation/context history. Those fields and their limits can guide the
+new export. The old exporter source does not establish that a real snapshot is
+available from the current Rust runner. The previous node and agent counts are
+illustrative and must never be presented as measured data.
+
+New export. Define a versioned Rust snapshot with capture time, authorized
+scope, schema version, memory revision, capture window, completeness status and
+the IDs linking the records above. Read the snapshot at a consistent revision.
+Use protected local export with redaction and explicit field availability.
+Exclude raw prompts and source text from default telemetry. Provide separately
+authorized, redacted evidence when needed. Keep illustrative fixtures labeled
+and separate from live or replay data.
+
+Dashboard gate. First export a real redacted run with two versioned claims,
+at least one context delivery, and timed spans. Check it against the database
+and replay it deterministically. Enable views only for data actually present.
+Validate a graph, timeline or matrix by whether it helps answer the intended
+question quickly and correctly, including sparse, missing and dense cases.
+
+7. RESEARCH AND BUILD ORDER
+
+A. Baseline. Capture the working vector-only path. Write a small held-out
+   Wayfinder test set covering paraphrases, exact filenames and IDs, current
+   vs historical queries, conflicting sources, workspace isolation and
+   deletion. Record corpus, inputs, hardware and model profile.
+
+B. Evidence + hybrid search. Add schema migrations, sources, chunks, profile
+   identity, FTS5 and rank fusion. Preserve existing starter records through a
+   tested migration. Prove reopen, rollback, idempotent retry, deleted-index
+   consistency, exact identifier recall and configurable candidate limits.
+
+C. Claim lifecycle + graph. Add explicit preferences, safe correction,
+   retraction and history. Then add scoped mention traversal. Check concurrent
+   corrections, ambiguous statements, stale evidence, and cross-scope links.
+   Example: “I now also use Java” leaves the C++ claim intact if both can
+   coexist. “I replaced C++ with Java for DSA” supports a change within its
+   verified scope and effective dates. Keep both source events retrievable.
+
+D. Context + diagnostics. Implement packet assembly and real delivery/spans.
+   Produce the redacted snapshot and validate lineage and validity first.
+   Add the waterfall, review queue, coverage matrix and graph views as their
+   evidence and interaction tests become available.
+
+E. Evaluation + integration. Build DMR, LongMemEval and LoCoMo adapters outside
+   the engine and ingest only history available to the question. Preserve
+   official versions, splits and IDs, keep gold labels out of ingestion and
+   document retrieval granularity. Report official answer results only when
+   scored under the documented protocol. Compare vector-only, lexical-only,
+   fusion, bounded graph and lifecycle variants on the same corpus, budgets
+   and queries. Label diagnostics that bypass lifecycle checks and keep those
+   variants out of normal use. Report Recall@5, MRR where useful, current and
+   historical correctness, unsupported-claim use, context tokens, storage,
+   p50/p95 warm latency, cold latency and GPU memory. Track per-stage recall
+   and failures. Tune on development cases and report held-out performance.
+
+F. Later experiments. Compare BGE-small 384 with BGE-base 768 on the same
+   queries and within identical context budgets. Consider multilingual
+   embeddings if mixed-language recall appears in real tasks. Test explicit
+   alternate evidence through supersession/conflict paths before trying a
+   fixed contrastive quota. Evaluate rerankers, ANN indexes, automatic entity
+   resolution, graph depth above one, summaries and decay only where measured
+   failures or latency warrant the additional work. A low cosine score alone
+   is not a useful reason to add a candidate.
+
+Acceptance of the next implementation slice. A user can save a passage and
+recover it with both a paraphrase and a filename. The result carries its
+original source reference. Another workspace gets no match. Closing and
+reopening preserves the result. The benchmark can attribute any gain to lexical
+search or fusion under the same embedding profile. Claim lifecycle and real
+dashboard replay each have their own later acceptance checks.
+
+8. REFERENCES AND EVIDENCE
+
+Workspace originals
+  README.md — what runs today and test commands
+  src/main.rs — current SQLite and cosine path
+  Repository Git history, HEAD:memory/dashboard.py — legacy snapshot exporter
+  ../memory/lifecycle/models.py — legacy source and claim contracts
+
+Reference implementations and research
+  https://github.com/mempalace/mempalace/blob/977ff12da821/benchmarks/BENCHMARKS.md
+  https://github.com/mempalace/mempalace/blob/977ff12da821/crates/README.md
+  https://docs.mem0.ai/platform/features/graph-memory
+  https://github.com/getzep/graphiti/blob/736cc2a1bf96/graphiti_core/edges.py
+  https://arxiv.org/abs/2501.13956
+  https://github.com/topoteretes/cognee-rs/blob/main/docs/configuration.md
+  https://sqlite.org/fts5.html
+  https://huggingface.co/BAAI/bge-base-en-v1.5
+  https://langfuse.com/docs/observability/features/agent-graphs
+  https://journals.sagepub.com/doi/10.1057/palgrave.ivs.9500092
