@@ -1,3 +1,0 @@
--r storage.txt
-pytest==8.3.2
-ruff==0.6.2

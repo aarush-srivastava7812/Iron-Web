@@ -1,2 +1,0 @@
-# Default CPU application profile. GPU, hosted extraction, development and SDK research are separate.
--r requirements/cpu.txt
