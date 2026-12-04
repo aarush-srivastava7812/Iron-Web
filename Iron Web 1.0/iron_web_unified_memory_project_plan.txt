@@ -198,6 +198,14 @@ Data controls. The following views belong in a scoped developer inspector.
     expansion and a matrix for dense coverage questions. Treat task and graph
     density as design inputs, with no universal node or edge cutoff.
 
+Legacy evidence. The old Python repository's Git history contains an
+iron_web_dashboard_v1 exporter with observations, graph data, claims, receipts,
+and captured context. It exposes valid_from and valid_until and contains
+bounded observation/context history. Those fields and their limits can guide the
+new export. The old exporter source does not establish that a real snapshot is
+available from the current Rust runner. The previous node and agent counts are
+illustrative and must never be presented as measured data.
+
 New export. Define a versioned Rust snapshot with capture time, authorized
 scope, schema version, memory revision, capture window, completeness status and
 the IDs linking the records above. Read the snapshot at a consistent revision.
@@ -269,6 +277,8 @@ dashboard replay each have their own later acceptance checks.
 Workspace originals
   README.md — what runs today and test commands
   src/main.rs — current SQLite and cosine path
+  Repository Git history, HEAD:memory/dashboard.py — legacy snapshot exporter
+  ../memory/lifecycle/models.py — legacy source and claim contracts
 
 Reference implementations and research
   https://github.com/mempalace/mempalace/blob/977ff12da821/benchmarks/BENCHMARKS.md
