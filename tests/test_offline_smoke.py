@@ -1,5 +1,6 @@
 """One authenticated HTTP smoke through isolated stores, plan, PDF, booking and relay."""
 import asyncio
+from datetime import date, timedelta
 import json
 
 import httpx
@@ -17,7 +18,11 @@ def test_offline_trip_to_pdf_requested_booking_and_dashboard(connected_app, monk
     client, runtime = connected_app
     headers = user(client, "isolated_offline_smoke")
     path = trip(client, headers)
-    requirements(client, headers, path, destination="Kerala", end_date="2026-12-03", budget=200000)
+    start = date.today() + timedelta(days=14)
+    requirements(
+        client, headers, path, destination="Kerala", budget=200000,
+        start_date=start.isoformat(), end_date=(start + timedelta(days=2)).isoformat(),
+    )
     result = plan(client, headers, path)["orchestration"]
     assert result["status"] == "ok"
     assert len(result["agent_results"]) == 7
@@ -29,12 +34,11 @@ def test_offline_trip_to_pdf_requested_booking_and_dashboard(connected_app, monk
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
     catalog = client.get("/api/website/catalog").json()
     package = next(p for p in catalog["destinations"] if p["name"] == "Kashmir")
-    import datetime as dt
-    start = dt.date(2026, 12, 1)
     booking = client.post("/api/bookings", headers=headers, json={"items":[{
         "item_type":"package", "item_id":package["id"], "quantity":2,
-        "start_date":start.isoformat(), "end_date":(start+dt.timedelta(days=package["nights"])).isoformat()}]})
-    assert booking.status_code == 201 and booking.json()["status"] == "requested"
+        "start_date":start.isoformat(), "end_date":(start+timedelta(days=package["nights"])).isoformat()}]})
+    assert booking.status_code == 201, booking.text
+    assert booking.json()["status"] == "requested"
     grant = publish(monkeypatch, client, headers, path)
     relay = dashboard.MemoryRelay()
     relay.source, relay.token = "http://website", grant["Authorization"][7:]

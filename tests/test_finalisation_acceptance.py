@@ -9,21 +9,36 @@ def test_budget_change_invalidates_old_context_and_rebuilds_current_plan(connect
     client, runtime = connected_app
     owner = user(client, "budget_acceptance")
     path = trip(client, owner)
-    requirements(client, owner, path)
+    requirements(client, owner, path, budget=100000)
     assert plan(client, owner, path)["orchestration"]["status"] == "ok"
     traveler = next(iter(runtime.users.values()))
     request = dict(subject="Traveller", scope={"trip_id":path.rsplit("/", 1)[1]}, task_type="itinerary")
-    packet = traveler.service.context(traveler.principals["travel_orchestrator"], **request)
+    actor = traveler.principals["travel_orchestrator"]
+    packet = traveler.service.context(actor, **request)
+    old_budget = next(field for field in packet["fields"] if field["predicate"] == "budget")
+    assert old_budget["status"] == "supported" and old_budget["values"] == [100000]
+    assert old_budget["claim_ids"]
     assert client.put(path + "/requirements", headers=owner, json={"budget":80000}).status_code == 200
-    assert not traveler.service.validate_context(traveler.principals["travel_orchestrator"], packet["context_token"])["valid"]
+    assert not traveler.service.validate_context(actor, packet["context_token"])["valid"]
     assert client.get(path + "/plan", headers=owner).json()["stale"]
     grant = publish(monkeypatch, client, owner, path)
     inspected = client.get("/api/dashboard/snapshot", headers=grant).json()
     assert inspected["tiers"]["captured_contexts"] == []
-    assert any(c["lifecycle_status"] == "superseded" for c in inspected["shared_memory"]["claims"])
+    superseded = {
+        claim["id"]
+        for claim in inspected["shared_memory"]["claims"]
+        if claim["properties"]["predicate"] == "budget" and claim["lifecycle_status"] == "superseded"
+    }
+    assert superseded.issuperset(old_budget["claim_ids"])
     revised = plan(client, owner, path)["orchestration"]
     assert revised["status"] == "ok" and revised["trip_brief"]["budget_total_inr"] == 80000
     assert not client.get(path + "/plan", headers=owner).json()["stale"]
+    current = traveler.service.context(actor, **request)
+    new_budget = next(field for field in current["fields"] if field["predicate"] == "budget")
+    assert new_budget["status"] == "supported" and new_budget["values"] == [80000]
+    assert new_budget["claim_ids"] and superseded.isdisjoint(new_budget["claim_ids"])
+    assert new_budget["source_event_ids"]
+    assert traveler.service.validate_context(actor, current["context_token"])["valid"]
 
 
 def test_conflict_forget_replay_and_isolation_in_website_and_dashboard(connected_app, monkeypatch):  # noqa: F811

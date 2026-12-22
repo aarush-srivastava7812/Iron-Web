@@ -1,5 +1,6 @@
 """Background planning preserves ownership, deduplicates retries and persists results."""
 # ruff: noqa: F811
+from datetime import date, timedelta
 from threading import Event
 import time
 
@@ -59,10 +60,14 @@ def test_confirm_job_persists_real_offline_plan_and_handles_stale_revision(conne
     headers = user(client, 'job_confirm')
     path = trip(client, headers)
     work = client.get(path + '/workspace', headers=headers).json()
-    work = client.put(path + '/workspace', headers=headers, json={
+    start = date.today() + timedelta(days=14)
+    updated = client.put(path + '/workspace', headers=headers, json={
         'expected_revision': work['revision'], 'draft': {
-            'destination': 'Jaipur', 'start_date': '2026-12-01', 'end_date': '2026-12-03',
-            'traveller_count': 2, 'budget': 90000}}).json()
+            'destination': 'Jaipur', 'start_date': start.isoformat(),
+            'end_date': (start + timedelta(days=2)).isoformat(),
+            'traveller_count': 2, 'budget': 90000}})
+    assert updated.status_code == 200, updated.text
+    work = updated.json()
     response = client.post(path + '/confirm-jobs', headers=headers,
                            json={'expected_revision': work['revision'], 'mode': 'manual'})
     assert response.status_code == 202, response.text
