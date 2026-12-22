@@ -1,0 +1,49 @@
+name: Offline acceptance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  offline-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FALKORDB_HOST: 127.0.0.1
+      FALKORDB_PORT: 6389
+      VOYARA_AGENT_MODE: offline
+    services:
+      falkordb:
+        image: falkordb/falkordb:v4.20.7
+        env:
+          BROWSER: "0"
+        ports:
+          - 6389:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: >-
+          python -m pip install -r requirements.txt -r requirements/nim.txt
+          -r requirements/application.txt -r dashboard/backend/requirements.txt
+          -r requirements/dev.txt
+      - name: Check memory lifecycle and planning reliability
+        run: >-
+          python -m pytest -q
+          tests/test_finalisation_acceptance.py
+          tests/test_offline_smoke.py
+          tests/test_planning_jobs.py
+          tests/test_tinyfish_agents.py
